@@ -84,7 +84,7 @@ class SmsStateMachine
                 throw new ProtocolException('INVALID_TRANSITION', 409, 'This event is not allowed in the current state.');
             }
             if ($start) {
-                if (! $s['sending_enabled']) {
+                if (! $s['sending_enabled'] || $device->paused_at) {
                     throw new ProtocolException('SENDING_DISABLED', 403, 'Sending is disabled.');
                 }
                 $this->recipients->check($message->destination_e164, $s);
@@ -119,8 +119,8 @@ class SmsStateMachine
                 throw new ProtocolException('INVALID_TRANSITION', 409, 'Only queued messages can be cancelled.');
             }
             $message->update(['status' => 'cancelled', 'last_event_at' => now()]);
-            $this->history($message,'cancelled');
-            Audit::record('message.cancelled','message',$message->id);
+            $this->history($message, 'cancelled');
+            Audit::record('message.cancelled', 'message', $message->id);
         });
     }
 }

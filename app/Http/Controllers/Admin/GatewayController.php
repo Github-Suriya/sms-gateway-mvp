@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\DeviceUpdateRequest;
 use App\Http\Requests\MessageRequest;
 use App\Http\Requests\SettingsRequest;
 use App\Http\Requests\SuppressionRequest;
@@ -23,14 +24,39 @@ use Illuminate\Support\Facades\Gate;
 
 class GatewayController extends Controller
 {
-    public function dashboard(GatewaySettings $settings)
+    private function renderLive(Request $request, string $view, array $data, array $regions)
     {
-        return view('admin.dashboard', ['device' => GatewayDevice::whereNull('revoked_at')->first(), 'counts' => SmsMessage::selectRaw('status, COUNT(*) AS total')->groupBy('status')->pluck('total', 'status'), 'settings' => $settings->get()]);
+        if ($request->boolean('live')) {
+            return response()->json(['updated_at' => now()->toISOString(), 'regions' => collect($regions)->map(fn ($partial) => view($partial, $data)->render())]);
+        }
+
+        return view($view, $data);
     }
 
-    public function devices()
+    public function dashboard(Request $r, GatewaySettings $settings)
     {
-        return view('admin.devices', ['devices' => GatewayDevice::latest()->paginate(15)]);
+        $data = ['devices' => GatewayDevice::whereNull('revoked_at')->latest()->get(), 'counts' => SmsMessage::where('created_by', $r->user()->id)->selectRaw('status, COUNT(*) AS total')->groupBy('status')->pluck('total', 'status'), 'settings' => $settings->get()];
+
+        return $this->renderLive($r, 'admin.dashboard', $data, ['overview' => 'admin.partials.overview']);
+    }
+
+    public function devices(Request $r)
+    {
+        $data = ['devices' => GatewayDevice::query()->when($r->query('state') === 'active', fn ($q) => $q->whereNull('revoked_at'))->when($r->query('state') === 'revoked', fn ($q) => $q->whereNotNull('revoked_at'))->latest()->paginate(12)->appends($r->except('live'))];
+
+        return $this->renderLive($r, 'admin.devices', $data, ['devices' => 'admin.partials.device-grid']);
+    }
+
+    public function editDevice(GatewayDevice $device)
+    {
+        return view('admin.device-edit', compact('device'));
+    }
+
+    public function updateDevice(DeviceUpdateRequest $r, GatewayDevice $device, DevicePairingService $service)
+    {
+        $service->update($device, $r->validated());
+
+        return redirect()->route('devices')->with('status', 'Device settings saved.');
     }
 
     public function pair(Request $r, DevicePairingService $service)
@@ -51,17 +77,23 @@ class GatewayController extends Controller
 
     public function messages(Request $r)
     {
-        return view('admin.messages', ['messages' => SmsMessage::where('created_by', $r->user()->id)->when($r->query('status'), fn ($q, $status) => $q->where('status', $status))->latest()->paginate(25)->withQueryString()]);
+        $data = ['messages' => SmsMessage::with(['device', 'requestedDevice'])->where('created_by', $r->user()->id)
+            ->when($r->query('status'), fn ($q, $status) => $q->where('status', $status))
+            ->when($r->query('device'), fn ($q, $id) => $q->where(fn ($q) => $q->where('device_id', $id)->orWhere('requested_device_id', $id)))
+            ->latest()->orderByDesc('id')->paginate(25)->appends($r->except('live')),
+            'devices' => GatewayDevice::orderBy('display_name')->get()];
+
+        return $this->renderLive($r, 'admin.messages', $data, ['messages' => 'admin.partials.message-table']);
     }
 
     public function compose(GatewaySettings $settings)
     {
-        return view('admin.compose', ['settings' => $settings->get()]);
+        return view('admin.compose', ['settings' => $settings->get(), 'devices' => GatewayDevice::whereNull('revoked_at')->orderBy('display_name')->get()]);
     }
 
     public function store(MessageRequest $r, SmsDispatchService $service)
     {
-        $m = $service->create($r->user()->id, $r->validated('idempotency_key'), $r->safe()->only(['destination_e164', 'body', 'consent_reference']));
+        $m = $service->create($r->user()->id, $r->validated('idempotency_key'), $r->safe()->only(['destination_e164', 'body', 'consent_reference', 'requested_device_id']));
         if ($r->is('api/*')) {
             return response()->json(['id' => $m->id, 'status' => $m->status, 'created_at' => $m->created_at->toISOString()], 201);
         }
@@ -69,11 +101,13 @@ class GatewayController extends Controller
         return redirect()->route('messages.show', $m)->with('status', 'Message queued.');
     }
 
-    public function show(SmsMessage $message)
+    public function show(Request $r, SmsMessage $message)
     {
         Gate::authorize('view', $message);
 
-        return view('admin.message', ['message' => $message]);
+        $message->load(['device', 'requestedDevice']);
+
+        return $this->renderLive($r, 'admin.message', ['message' => $message], ['message-status' => 'admin.partials.message-status', 'message-events' => 'admin.partials.message-events']);
     }
 
     public function cancel(SmsMessage $message, SmsStateMachine $service)
@@ -130,6 +164,6 @@ class GatewayController extends Controller
 
     public function audit()
     {
-        return view('admin.audit',['logs' => DB::table('audit_logs')->orderByDesc('id')->paginate(50)]);
+        return view('admin.audit', ['logs' => DB::table('audit_logs')->orderByDesc('id')->paginate(50)]);
     }
 }

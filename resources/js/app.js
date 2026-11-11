@@ -1,4 +1,6 @@
 import './bootstrap';
+import { startLiveUpdates } from './live-updates';
+startLiveUpdates();
 const body = document.querySelector('#sms-body');
 if (body) {
   const basic = new Set(Array.from('@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&\'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà'));
@@ -13,4 +15,7 @@ if (body) {
     document.querySelector('#segment-estimate').textContent = `${Array.from(body.value).length} characters · ${unicode ? 'Unicode' : 'GSM-7'} · ~${segments} segments (estimate, not a billing guarantee)`;
   });
 }
-for (const form of document.querySelectorAll('form[data-confirm]')) form.addEventListener('submit', event => { if (!window.confirm(form.dataset.confirm)) event.preventDefault(); });
+document.addEventListener('submit', event => {
+  const form = event.target;
+  if (form instanceof HTMLFormElement && form.dataset.confirm && !window.confirm(form.dataset.confirm)) event.preventDefault();
+});

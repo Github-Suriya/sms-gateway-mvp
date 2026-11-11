@@ -1,0 +1,6 @@
+<div class="table-summary"><span>{{ number_format($messages->total()) }} {{ Str::plural('message',$messages->total()) }}</span><span>Newest first · UTC</span></div>
+<div class="table-wrap"><table><thead><tr><th>Recipient</th><th>Sender</th><th>Status</th><th>Segments</th><th>Created</th><th></th></tr></thead><tbody>
+@forelse($messages as $m)
+<tr><td><strong>{{ $m->maskedDestination() }}</strong><small class="table-subtext">{{ substr($m->id,-8) }}</small></td><td>{{ $m->device?->display_name ?? $m->requestedDevice?->display_name ?? 'Any ready device' }}@if($m->requestedDevice?->revoked_at && $m->status==='queued')<small class="table-subtext text-danger">Assigned device revoked</small>@endif</td><td>@include('admin.partials.status',['status'=>$m->status])</td><td>~{{ $m->segment_estimate }}<small class="table-subtext">{{ $m->encoding_estimate }}</small></td><td>{{ $m->created_at->format('d M, H:i:s') }}</td><td><a class="row-link" href="{{ route('messages.show',$m) }}">Details →</a></td></tr>
+@empty<tr><td colspan="6"><div class="empty"><span class="empty-icon">✉</span><h3>No messages here yet</h3><p>Try another filter or compose a consent-based message.</p></div></td></tr>@endforelse
+</tbody></table></div><div class="pagination-wrap">{{ $messages->links() }}</div>

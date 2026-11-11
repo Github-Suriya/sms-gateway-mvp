@@ -6,7 +6,7 @@ use Illuminate\Support\Facades\DB;
 
 class GatewaySettings
 {
-    // Every mutating gateway operation takes this lock FIRST. This serializes the single-device installation.
+    // Every mutating operation takes this lock FIRST, preserving installation-wide quotas across devices.
     public function locked(): array
     {
         return json_decode(DB::table('settings')->where('key', 'gateway')->lockForUpdate()->value('value'), true);

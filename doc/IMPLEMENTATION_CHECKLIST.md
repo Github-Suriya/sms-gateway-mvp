@@ -4,7 +4,9 @@
 
 - [x] Laravel 12, PHP 8.3, MySQL-compatible migrations, database queues, scheduler, Blade and Tailwind/Vite.
 - [x] Single administrator installer; no seeded credentials; hashed passwords, login limits, CSRF and session regeneration.
-- [x] Single active device pairing, local QR generation, five-minute / five-attempt challenge, hashed one-time credentials and revocation.
+- [x] Multiple device pairing, local QR generation, five-minute / five-attempt challenge, hashed one-time credentials and per-device revocation.
+- [x] Per-device rename/pause/resume, readiness cards, optional pinned sender and device filters.
+- [x] Read-only live updates for dashboard, devices, message list and message detail; pause/manual refresh, hidden-tab suspension and error backoff.
 - [x] Heartbeat readiness and inferred dashboard connection state.
 - [x] Serialized transactional claims, 60-second leases, start acknowledgment and event idempotency.
 - [x] Unknown-state handling after ambiguous started sends; no automatic resend.
@@ -19,6 +21,7 @@
 - [x] Migrations and feature tests on MySQL 8.4.13.
 - [x] Feature tests on in-memory SQLite.
 - [x] Six independent simultaneous HTTP-kernel poll requests: one lease, five empty responses.
+- [x] Concurrent pinned jobs across multiple devices: one correctly assigned lease per phone.
 - [x] Production asset build and Laravel formatter.
 - [x] All admin views rendered in feature tests; login inspected in browser.
 - [ ] Real Android app compiled and tested (separate project).

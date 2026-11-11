@@ -36,7 +36,7 @@ class DeviceController extends Controller
             $device->update([...$r->safe()->only(['app_version', 'android_version', 'battery_pct', 'sim_label']), 'last_seen_at' => now(), 'capabilities_json' => $r->safe()->only(['sms_permission_granted', 'gateway_active', 'network_type'])]);
         });
 
-        return ['server_time' => now()->toISOString(), 'device_status' => 'active', 'sending_enabled' => (bool) $settings->get()['sending_enabled'], 'config' => $settings->config()];
+        return ['server_time' => now()->toISOString(), 'device_name' => $device->display_name, 'device_status' => $device->paused_at ? 'paused' : 'active', 'sending_enabled' => (bool) $settings->get()['sending_enabled'] && ! $device->paused_at, 'config' => $settings->config()];
     }
 
     public function next(Request $r, SmsDispatchService $service, GatewaySettings $settings)

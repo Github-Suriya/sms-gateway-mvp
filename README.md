@@ -1,8 +1,37 @@
 # Relay SMS gateway
 
-A private Laravel 12 / Blade admin and JSON API for **one administrator, one Android gateway and one explicitly selected SIM**. Android is a separate application: give its developer [the API contract](doc/ANDROID_API_INTEGRATION.md), [OpenAPI](doc/OPENAPI.yaml), and [Google AI Studio build prompt](doc/ANDROID_APP_BUILD_PROMPT.md).
+A private Laravel 12 / Blade admin and JSON API for **one administrator, multiple Android gateways and one explicitly selected SIM per phone**. Android is a separate application: give its developer [the API contract](doc/ANDROID_API_INTEGRATION.md), [OpenAPI](doc/OPENAPI.yaml), and [Google AI Studio build prompt](doc/ANDROID_APP_BUILD_PROMPT.md).
 
 Sending is disabled initially. There are no default admin credentials and no automated campaigns. Sent means Android's aggregate sent callback reports carrier acceptance; delivered requires a positive aggregate delivery callback.
+
+## Multi-device upgrade (API 1.2)
+
+The workspace now supports multiple phones, independent device names/pause/resume/revocation, and an optional sender in Compose. Choose **Any ready device** for a shared queue or select a phone to pin the message. A pinned message stays assigned when that phone is offline, paused, or its unstarted lease expires. Revoking a phone does not reroute its messages. Installation-wide caps and spacing are unchanged by adding phones.
+
+The dashboard, device list, message list and message detail refresh automatically every five seconds. Use **Pause updates** or **Refresh now** as needed. Hidden tabs stop polling; failures back off and session expiry asks you to sign in. Filters and pagination remain in the URL, and compose/edit forms and revealed message content are not replaced.
+
+For the existing Android project, use [the repository-specific AI Studio enhancement prompt](doc/ANDROID_APP_ENHANCEMENT_PROMPT.md) with the updated API contract and OpenAPI. The Android repository was inspected at the commit recorded in that prompt; it was not modified or built as part of the server upgrade.
+
+### Upgrade an existing server
+
+Back up the database and current application release, retain the production `.env`/APP_KEY, and deploy application code with the built `public/build` assets. The additive migration introduces `gateway_devices.paused_at` and `sms_messages.requested_device_id`; old messages and device credentials remain intact. No dependency change is required for this upgrade.
+
+To avoid serving new code before its columns exist, use a short maintenance window:
+
+```sh
+php artisan down
+# Upload the new app/, routes/, resources/, database/migrations/, doc/ and public/build/.
+# Do not overwrite .env, storage/, public/index.php or web-server-specific settings.
+php artisan migrate --force
+php artisan optimize:clear
+php artisan optimize
+php artisan queue:restart
+php artisan up
+```
+
+Keep old hashed build assets until in-progress browser sessions have refreshed. If deployment fails before the migration, restore the previous code before bringing the app back up. If it fails after migration, the previous release can run with the additional nullable columns; prefer rolling back code, not dropping columns containing routing intent. Do not run `migrate:fresh` on production.
+
+After deployment, sign in and verify the device list, existing phone heartbeat, optional sender selector, and live status updates. Test real SMS only with an approved recipient and explicit operator intent. Existing phone API routes are unchanged; the Android enhancement adds clearer pause/error/diagnostic handling. The API 1.2 release was deployed on 11 November 2026; see [the deployment record](doc/DEPLOYMENT_2026_11_11.md). Planned work is tracked in [the future enhancement roadmap](doc/FUTURE_ENHANCEMENTS.md).
 
 ## Install
 
@@ -26,7 +55,7 @@ For local development only set APP_ENV=local, APP_URL=http://127.0.0.1:8000, SES
 
 ### This workspace's verification runtime
 
-An isolated MySQL 8.4.13 instance was created under the repository's ignored `.runtime/` directory, bound to 127.0.0.1:3307. The ignored `admin/.env` points to database `sms_gateway` with a dedicated generated credential; `sms_gateway_test` is disposable. Existing MariaDB on port 3306 was not changed. No production admin was created. Run the installer above to choose your credentials.
+An isolated MySQL 8.4.13 instance was created under the repository's ignored `.runtime/` directory, bound to 127.0.0.1:3307; `sms_gateway_test` is disposable. The ignored `admin/.env` is operator-managed and must not be assumed to target this isolated instance. Set explicit test connection overrides before MySQL tests or concurrency checks. Existing MariaDB on port 3306 was not used for these checks. The installer above is for new installations only.
 
 The local MySQL process is not a Windows service and must be restarted after reboot. From the repository root in PowerShell:
 
@@ -52,7 +81,7 @@ Before release run `php artisan optimize` and restart workers with `php artisan 
 ## Admin workflow
 
 1. Sign in, review settings, document compliance confirmation, choose allowed countries and lower caps as required. Enabling is an operator decision; no test script enables the live installation.
-2. Devices → Generate pairing code. Scan from the Android app within five minutes. Code/QR is shown only in the authenticated response, not retained in session or logs. Revoke before re-pairing; this rotates credentials by replacing the device identity.
+2. Devices → Pair another device. Scan from the Android app within five minutes. Code/QR is shown only in the authenticated response, not retained in session or logs. Revoke that phone before re-pairing the same app installation; this rotates credentials by replacing the device identity.
 3. On Android explicitly select SIM, grant permitted permissions and start gateway operation. Heartbeats make the dashboard online for 90 seconds. The poll requires readiness and a SIM label.
 4. Compose one E.164 recipient with body and consent/transactional reference. A UUID idempotency key is generated; preserve it across retries. Review the segment estimate.
 5. Track queued → leased → sending → sent → optionally delivered. Failed is based on an authoritative sent failure callback. Unknown requires manual reconciliation; never assume it was not sent. If a new send is justified, compose explicitly with a new key.
@@ -129,3 +158,4 @@ Regenerate OpenAPI with `php tools/generate-openapi.php` whenever its generator 
 - Physical delivery, OEM background reliability, permissions, Play distribution and legal compliance are not established by backend tests. Android must be built/tested separately. No automatic ambiguous retries, multi-tenant SaaS, campaign bulk send, contact scraping, DLT provider integration, delivery guarantee or exactly-once physical transmission guarantee is offered.
 
 In India, have the operator validate applicable carrier terms and TRAI/DLT obligations before commercial/automated messaging. Consumer SIM plans are not assumed to permit this use. Use permitted enterprise/internal distribution with appropriate review; do not assume Google Play approval. These are release prerequisites from the project plan, not a server certification of compliance.
+

@@ -16,7 +16,13 @@ class SmsDispatchService
     {
         return DB::transaction(function () use ($admin, $key, $data) {
             $s = $this->settings->locked();
-            $hash = hash_hmac('sha256', json_encode([$data['destination_e164'], $data['body'], $data['consent_reference']], JSON_UNESCAPED_UNICODE), config('app.key'));
+            $target = $data['requested_device_id'] ?? null;
+            $payload = [$data['destination_e164'], $data['body'], $data['consent_reference']];
+            // Keep existing hashes valid for legacy and "Any ready device" requests.
+            if ($target !== null) {
+                $payload[] = $target;
+            }
+            $hash = hash_hmac('sha256', json_encode($payload, JSON_UNESCAPED_UNICODE), config('app.key'));
             $existing = SmsMessage::where('created_by', $admin)->where('idempotency_key', $key)->first();
             if ($existing) {
                 if (! hash_equals($existing->payload_hash, $hash)) {
@@ -27,6 +33,9 @@ class SmsDispatchService
             }
             if (! $s['sending_enabled']) {
                 throw new ProtocolException('SENDING_DISABLED', 403, 'Enable sending after recording compliance confirmation.');
+            }
+            if ($target !== null && ! GatewayDevice::whereKey($target)->whereNull('revoked_at')->exists()) {
+                throw new ProtocolException('VALIDATION_ERROR', 422, 'Choose a paired, non-revoked sender.');
             }
             $this->recipients->check($data['destination_e164'], $s);
             if (mb_strlen($data['body']) > $s['body_max_chars']) {
@@ -50,16 +59,20 @@ class SmsDispatchService
                 throw new ProtocolException('DEVICE_REVOKED', 403, 'Device revoked.');
             }
             $this->states->expireLocked();
-            if (! $s['sending_enabled'] || ! $device->last_seen_at || $device->last_seen_at->lt(now()->subSeconds(90)) || ! ($device->capabilities_json['gateway_active'] ?? false) || ! ($device->capabilities_json['sms_permission_granted'] ?? false) || ! $device->sim_label) {
+            if (! $s['sending_enabled'] || $device->readiness() !== 'Ready') {
                 return null;
             }
-            if (SmsMessage::whereIn('status', ['leased', 'sending'])->exists()) {
+            if (SmsMessage::where('device_id', $device->id)->whereIn('status', ['leased', 'sending'])->exists()) {
                 return null;
             }
             if (! $this->states->withinLimits($device, $s)) {
                 return null;
             }
-            $message = SmsMessage::where('status', 'queued')->whereNotIn('destination_e164', DB::table('suppressed_numbers')->select('destination_e164'))->orderBy('queued_at')->lockForUpdate()->get()->first(fn ($m) => $this->recipients->allowed($m->destination_e164, $s));
+            $message = SmsMessage::where('status', 'queued')
+                ->where(fn ($q) => $q->whereNull('requested_device_id')->orWhere('requested_device_id', $device->id))
+                ->whereNotIn('destination_e164', DB::table('suppressed_numbers')->select('destination_e164'))
+                ->orderBy('queued_at')->orderBy('id')->lockForUpdate()->get()
+                ->first(fn ($m) => $this->recipients->allowed($m->destination_e164, $s));
             if (! $message) {
                 return null;
             }

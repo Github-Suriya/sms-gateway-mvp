@@ -1,6 +1,6 @@
 # Android ↔ Laravel SMS Gateway API Integration Contract
 
-**Version:** 1.1.0 (implemented MVP)
+**Version:** 1.2.0 (multi-device gateway)
 **Audience:** Kotlin/Jetpack Compose Android developer using Google AI Studio  
 **Location in Laravel project:** `admin/doc/ANDROID_API_INTEGRATION.md`  
 **Server:** Laravel Blade admin + JSON API; Android is a separate app/repository.
@@ -17,7 +17,7 @@
 - Do not log bearer tokens, pairing codes, SMS bodies or full phone numbers.
 
 ## 2. Pairing flow
-Admin opens Devices → Pair Device. Laravel generates a 5-minute, single-use pairing code and a QR containing only `{ "base_url": "https://gateway.example.com/api/v1", "pairing_code": "12345678" }`. Pairing is permitted only when a challenge is active and no other active device is paired. Rate-limit incorrect attempts. QR contains a sensitive temporary credential; display only to an authenticated admin.
+Admin opens Devices → Pair Device. Laravel generates a 5-minute, single-use pairing code and a QR containing only `{ "base_url": "https://gateway.example.com/api/v1", "pairing_code": "12345678" }`. Pairing is permitted when a challenge is active. Multiple phones may pair; an already-active installation_id cannot pair again until its previous device is revoked. Rate-limit incorrect attempts. QR contains a sensitive temporary credential; display only to an authenticated admin.
 
 ### POST `/devices/pair` (unauthenticated, pairing-code protected)
 Request:
@@ -193,7 +193,7 @@ Validation: `422` for invalid E.164, missing consent basis, oversized body, or u
 | 500/503 | SERVER_ERROR / MAINTENANCE | Back off; do not resend SMS |
 
 ## 12. Integration acceptance tests
-- Pairing returns device ID and one-time token; wrong/expired code rejected; second device rejected.
+- Pairing returns device ID and one-time token; wrong/expired code rejected; different installations may pair; duplicate active installation rejected.
 - Heartbeat updates Blade dashboard within 90 seconds.
 - Admin queues one eligible message; Android polls, starts, sends once, reports sent; dashboard updates.
 - Delivery status is displayed only after supported delivery callback.
@@ -206,14 +206,14 @@ Validation: `422` for invalid E.164, missing consent basis, oversized body, or u
 ## 13. Known MVP limitations
 No guaranteed SMS delivery, no carrier-grade throughput, no automatic retries of ambiguous sends, no iOS gateway, no public bulk campaign feature, no commercial DLT integration, no billing/multi-tenant SaaS, no reliable background polling guarantee on every Android phone, and no guarantee of Google Play approval for SMS permissions.
 
-## 14. Version 1.1 implementation decisions (normative)
+## 14. Implementation decisions (normative, updated for 1.2)
 
 - Routes and example fields above are implemented. `POST /admin/messages` is implemented with a same-origin Laravel admin session and CSRF token, never device bearer authentication. Missing CSRF returns 419 `CSRF_MISMATCH`. Unauthorized Blade requests redirect to login; API requests use the JSON error envelope even without an Accept header.
 - Pairing has a five-minute TTL, five failed attempts per challenge, and five requests/minute/IP. A new challenge invalidates the previous challenge. Re-pairing requires revocation first and produces a new random token. Reused codes return 401. Only correct expired challenges need replacement; the expiry response is intentionally coarse.
-- Device routes are limited to 60 requests/minute/IP. Login is limited to five requests/minute/IP and email hash. Admin mutations are limited to 30/minute/admin. Honor Retry-After on 429, including event uploads.
+- Device routes are limited to 60 requests/minute/credential and 300 requests/minute/IP. Credential hashes, never raw tokens, key the limiter. Login is limited to five requests/minute/IP and email hash. Admin mutations are limited to 30/minute/admin. Honor Retry-After on 429, including event uploads.
 - A heartbeat must be less than 90 seconds old, with `gateway_active=true`, `sms_permission_granted=true`, and a nonempty user SIM label, before polling can claim work. This is reported readiness, not proof of Android capabilities. `network_type` is optional and restricted to `wifi`, `mobile`, `none`, `other`.
 - Poll always returns `retry_after_seconds`, including when a job exists. All responses are private/no-store. A poll GET mutates queue state; do not prefetch, cache, or share its result between workers.
-- One installation has at most one leased or sending message at a time. Leases last 60 seconds. Only unstarted expired leases are returned to queued, with a fresh lease ID on the next claim. `attempt_count` counts leases. Revocation makes leased/sending jobs unknown; it does not requeue them.
+- Each device has at most one leased or sending message at a time. Different devices may hold separate leases concurrently; shared installation cap and spacing are still enforced atomically at start. Leases last 60 seconds. Only unstarted expired leases are returned to queued, with a fresh lease ID on the next claim. `attempt_count` counts leases. Revocation makes leased/sending jobs unknown; it does not requeue them.
 - A started job without authoritative callback becomes unknown after 10 minutes, during polling or minute-by-minute maintenance. New callback events for unknown jobs return 409 `INVALID_TRANSITION`; reconcile manually. Exact previously accepted event retries still return the original success response. The same response replay does **not** authorize a second SmsManager call. The Android durable ledger decides whether invocation is already performed or ambiguous.
 - State updates use server receipt time, never the phone clock, for deadlines and quota. `occurred_at` must be an ISO8601 UTC timestamp ending in `Z`, with optional 1–6 fractional digits. It is retained as device-provided evidence and does not decide transition ordering.
 - Daily cap is 30 at most and counts starts, including failed/unknown results, per UTC day. Minimum spacing is at least 60 seconds. Both checks run again at start. Limits are installation-wide to survive re-pairing; they cannot be raised beyond MVP maxima. Carrier limits can be lower. Message creation may queue future work; quota is enforced at claim/start rather than rejecting a queue merely because today's quota is full.
@@ -228,3 +228,66 @@ No guaranteed SMS delivery, no carrier-grade throughput, no automatic retries of
 - Message creation uses an admin-scoped UUID Idempotency-Key. Replay returns 201 with the same ID and **current** status, which may no longer be queued. Changed destination/body/consent returns 409 `IDEMPOTENCY_CONFLICT`. The client must retain the same key across creation timeouts.
 - Retention defaults to 30 days: terminal message bodies, destination numbers and consent references are removed by a queued daily maintenance job. Non-content idempotency tombstones and immutable events remain to block replay. Active queued/leased/sending content is retained until terminal; operators should cancel obsolete queued jobs. Audit and suppression records remain until an operator-defined legal retention process removes them.
 - Other error codes include `RECIPIENT_SUPPRESSED` (409), `DEVICE_ALREADY_PAIRED` (409), `NOT_FOUND` (404), `FORBIDDEN` (403), and `HTTPS_REQUIRED` (400). Production requires HTTPS.
+
+## 15. Multi-device extension — version 1.2.0
+
+This extension supersedes the original master plan's single-device restriction at the operator's request. `/api/v1` paths and existing job/start/event payloads remain compatible. Each Android installation keeps its own device ID/token and one explicitly selected SIM; the phone app does not gain an admin credential or access to other phones' messages.
+
+### Pairing and device controls
+
+Multiple different `installation_id` values may pair. Reusing an active installation ID returns 409 `DEVICE_ALREADY_PAIRED`; revoke only that installation first. Pairing still uses one outstanding challenge at a time: generating a new challenge invalidates the previous QR. Pair phones sequentially; do not reuse the same QR for a fleet.
+
+The admin can rename, pause/resume, or revoke each device. Paused credentials remain valid for heartbeats, reconciliation and callbacks. A paused phone gets `job:null` on poll and 403 `SENDING_DISABLED` on a new start. Pausing never recalls an already acknowledged send. Resuming does not override the user's Android active switch.
+
+Heartbeat responses add `device_name` (the current admin-visible name) and allow `device_status` of `active` or `paused`:
+
+```json
+{
+  "server_time": "2026-11-11T12:00:00Z",
+  "device_name": "Reception phone",
+  "device_status": "paused",
+  "sending_enabled": false,
+  "config": { "poll_interval_seconds": 15, "heartbeat_interval_seconds": 30 }
+}
+```
+
+`sending_enabled` is the effective installation **and** device enablement. Keep heartbeating while paused so a resume is observed. Continue safe callback uploads for already-started work. Do not clear credentials on `SENDING_DISABLED`; only confirmed `DEVICE_REVOKED` requires revocation handling. Never interpret every HTTP 403 as revocation.
+
+### Sender routing
+
+Admin creation accepts optional `requested_device_id` (UUID or null). Omitted/null means **Any ready device**. A UUID pins the job to a non-revoked device; that phone may be offline/paused at creation, in which case the message waits. Invalid/revoked targets return 422.
+
+```json
+{
+  "destination_e164": "+919876543210",
+  "body": "Your requested appointment is confirmed.",
+  "consent_reference": "customer-opt-in-record-123",
+  "requested_device_id": "6d4ac98c-7d28-4c5f-972e-f9c5b48a2e32"
+}
+```
+
+Routing intent is separate from lease ownership. Expiring an unstarted lease clears the lease owner but preserves the requested sender. A different phone can never claim a pinned job, start it, report its events, or reconcile it. Unassigned queued jobs can be claimed by any ready phone; this does not transfer a started job. Jobs with ambiguous/started outcomes are never rerouted or resent automatically.
+
+Revocation blocks only that device's API credential and marks its in-flight jobs unknown. Its pinned queued jobs stay queued for operator review; they do not fail over. Cancel an obsolete queued message and explicitly create a new message/key with a different sender if appropriate. No in-place reroute endpoint is provided.
+
+The selected sender is part of message-creation idempotency. Same key plus a different target returns 409 `IDEMPOTENCY_CONFLICT`. Omitted/null targets keep legacy hash semantics, so existing clients and old idempotency records remain valid. Replaying an existing request after its target is revoked still returns the original message; it does not create a new one.
+
+### Concurrency and shared limits
+
+At most one leased/sending job per device; distinct phones may hold separate jobs. All claim/start/settings operations retain the installation lock. The daily cap (at most 30 starts/day UTC) and minimum spacing (at least 60 seconds) remain shared, not multiplied by the number of phones. If two phones obtain leases together, only an eligible start is accepted; the other may receive 429. It must **not** invoke SmsManager after that response. Its unstarted lease may expire safely. This is not a mechanism for spreading sends across SIMs to evade limits.
+
+Devices sharing Wi-Fi have separate 60/minute credential budgets plus an aggregate 300/minute/IP ceiling. Honor Retry-After on all applicable responses.
+
+### Admin live UI
+
+The authenticated Blade overview, device list, message list, and message detail support `?live=1` with `Accept: application/json`. The response contains `updated_at` and named server-rendered `regions` used by the admin browser. These are **session-only UI endpoints**, not Android APIs. Updates are read-only and no-store. The browser refreshes every five seconds, pauses in hidden tabs, backs off on errors, and offers pause/manual refresh. Filters and pagination are preserved. Refresh responses exclude message body, consent reference and bearer credentials. User-entered names remain HTML-escaped.
+
+### Upgrade acceptance
+
+- Pair at least two different installations without revoking either.
+- Pin one message to each device and verify each receives only its own job.
+- Exercise simultaneous polls, start spacing, paused start, and duplicate event retries.
+- Revoke one phone; ensure the other still works and pinned queued jobs do not migrate.
+- Confirm an existing version-1.1 client still parses responses (unknown heartbeat `device_name` is additive; status is a string).
+- Verify Android UI clearly distinguishes admin pause, local stop, stale connection and revocation before releasing the app enhancement.
+

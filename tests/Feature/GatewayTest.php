@@ -220,7 +220,7 @@ class GatewayTest extends TestCase
         $this->assertSame(hash('sha256', $p['device_token']), $d->credential_hash);
         $this->assertArrayNotHasKey('credential_hash', $d->toArray());
         $this->assertNotSame($code, DB::table('pairing_challenges')->value('code_hash'));
-        $this->actingAs($this->admin)->post('/devices/pair')->assertConflict();
+        $this->actingAs($this->admin)->post('/devices/pair')->assertOk();
     }
 
     public function test_expired_and_wrong_pairing_codes_and_throttle(): void
@@ -389,6 +389,6 @@ class GatewayTest extends TestCase
     {
         $this->assertSame(['GSM-7', 1], SmsEncoding::estimate(str_repeat('a', 160)));
         $this->assertSame(['GSM-7', 2], SmsEncoding::estimate(str_repeat('^', 81)));
-        $this->assertSame(['Unicode', 2], SmsEncoding::estimate(str_repeat('😀',36)));
+        $this->assertSame(['Unicode', 2], SmsEncoding::estimate(str_repeat('😀', 36)));
     }
 }

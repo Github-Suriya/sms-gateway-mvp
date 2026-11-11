@@ -6,7 +6,7 @@ Use this prompt together with the complete contents of `ANDROID_API_INTEGRATION.
 
 Build a native Kotlin Android application named Relay Gateway. Use Jetpack Compose, MVVM, coroutines, Retrofit/OkHttp, Room, and Android Keystore-backed encrypted credential storage. Initial supported minimum is Android 10 / API 29. Choose the target SDK and foreground-service declarations from current official Android documentation and the intended enterprise/internal distribution policy; explain those choices and test them on actual OS versions. Do not assume Play permission eligibility or an SMS foreground-service exemption.
 
-Implement the attached API version 1.1.0 exactly. Use no mock endpoints in the final implementation. Make the server base URL configurable, require HTTPS outside explicitly marked debug builds, validate TLS, disallow cross-origin redirects carrying bearer tokens, and never log credentials, phone numbers or message content. Installation ID is a random persisted UUID, never a hardware identifier.
+Implement the attached API version 1.2.0 exactly. Use no mock endpoints in the final implementation. Make the server base URL configurable, require HTTPS outside explicitly marked debug builds, validate TLS, disallow cross-origin redirects carrying bearer tokens, and never log credentials, phone numbers or message content. Installation ID is a random persisted UUID, never a hardware identifier.
 
 Provide these screens:
 
@@ -44,3 +44,4 @@ Deliver a buildable Gradle project, complete Kotlin sources and manifests, archi
 - Require a compile/test report and explicit list of tested phones and Android versions.
 - Confirm phone-originated callbacks match the Laravel admin event timeline.
 - Complete the physical tests in `MANUAL_TEST_RESULTS.md` before enabling production sending.
+

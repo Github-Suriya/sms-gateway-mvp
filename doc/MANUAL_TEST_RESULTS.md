@@ -1,5 +1,18 @@
 # Verification record
 
+## Multi-device update — API 1.2
+
+Verified locally on 2026-11-11. The earlier MVP results below remain historical evidence.
+
+- SQLite and isolated MySQL 8.4.13: **35 tests passed, 457 assertions** on each database.
+- Concurrency: six simultaneous workers claim one shared job exactly once; workers across two phones claim each phone's pinned job exactly once.
+- Formatting, production asset build, OpenAPI schema/reference validation and generated-contract freshness, Composer validation, and Blade compilation passed.
+- Authenticated browser checks used disposable demo data with sending disabled: desktop and 390-pixel mobile device cards rendered without visible clipping.
+- Automatic refresh updated a filtered message list after a status change while preserving the filter. The detail page updated its status and timeline while preserving expanded message content. Refresh pause persisted across page navigation; browser warnings/errors were empty.
+- Screenshots: `screenshots/devices-desktop.png` and `screenshots/devices-mobile.png` show demo data, not the production fleet.
+- Android repository inspected at commit `1b4fc0d2e6b6a115442a32228bb38d0f826bcfeb`; the tailored enhancement prompt is delivered separately. Android changes were not implemented or compiled in this update.
+- This update was not deployed to production and sent no physical SMS. Run the README upgrade procedure and verify actual phones after deployment. Production credentials and `.env` were preserved; MySQL checks used only the isolated test database on port 3307.
+
 Date: 2026-11-11 (Asia/Calcutta). Backend work performed on Windows with PHP 8.3.33, Node 24.16.0, Laravel 12.72.0 and a dedicated MySQL 8.4.13 instance on loopback port 3307. Existing MariaDB on 3306 was not used as evidence for MySQL 8 compatibility.
 
 ## Automated evidence

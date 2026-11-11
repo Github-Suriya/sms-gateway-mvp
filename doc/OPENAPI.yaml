@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: 'Relay SMS Gateway'
-  version: 1.1.0
+  version: 1.2.0
   description: 'Normative companion to ANDROID_API_INTEGRATION.md. UTC deadlines; installation-wide cap <=30/day and spacing >=60s. Sent is not delivered. No automatic retry after start.'
 servers:
   -
@@ -10,7 +10,7 @@ paths:
   /devices/pair:
     post:
       operationId: pairDevice
-      summary: 'Exchange a five-minute single-use code. Maximum five failed attempts per challenge.'
+      summary: 'Pair another device using a five-minute single-use code. Duplicate active installation IDs return 409. Maximum five failed attempts per challenge.'
       security: []
       responses:
         201:
@@ -190,7 +190,7 @@ paths:
   /device/jobs/next:
     get:
       operationId: claimNext
-      summary: 'Atomically lease at most one job for 60 seconds. Do not prefetch or cache this GET.'
+      summary: 'Atomically lease at most one eligible job for this device for 60 seconds. Pinned jobs cannot be claimed by another device. Do not prefetch or cache this GET.'
       security:
         -
           deviceBearer: []
@@ -809,16 +809,20 @@ components:
         server_time:
           type: string
           format: date-time
+        device_name:
+          type: string
         device_status:
           type: string
           enum:
             - active
+            - paused
         sending_enabled:
           type: boolean
         config:
           $ref: '#/components/schemas/Config'
       required:
         - server_time
+        - device_name
         - device_status
         - sending_enabled
         - config
@@ -1061,6 +1065,11 @@ components:
           type: string
           minLength: 3
           maxLength: 500
+        requested_device_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: 'Optional pinned sender. Omit or null for any ready device. Must be a non-revoked device; offline or paused senders may be queued. Routing is part of idempotency.'
       required:
         - destination_e164
         - body

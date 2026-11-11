@@ -20,6 +20,6 @@ class MessageRequest extends FormRequest
 
     public function rules(): array
     {
-        return ['destination_e164' => ['required', 'regex:/^\+[1-9][0-9]{7,14}$/'], 'body' => 'required|string|max:1000', 'consent_reference' => 'required|string|min:3|max:500', 'idempotency_key' => 'required|uuid'];
+        return ['destination_e164' => ['required', 'regex:/^\+[1-9][0-9]{7,14}$/'], 'body' => 'required|string|max:1000', 'consent_reference' => 'required|string|min:3|max:500', 'idempotency_key' => 'required|uuid', 'requested_device_id' => 'nullable|uuid'];
     }
 }
