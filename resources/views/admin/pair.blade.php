@@ -1,0 +1,3 @@
+@extends('admin.layout')
+@section('title','Pair device')
+@section('content')<p class="eyebrow">DEVICE SETUP</p><h1>Pair your Android phone</h1><section class="card narrow"><p>Scan this QR in your gateway app, or enter the code manually. It expires in 5 minutes and can be used once.</p><div class="qr">{!! $qr !!}</div><p class="pairing-code">{{ $code }}</p><p class="muted">Server: {{ $baseUrl }}/api/v1</p><div class="notice">This code grants device access. Keep it private. Generating a new code invalidates this one.</div><a href="{{ route('devices') }}">Return to devices →</a></section>@endsection

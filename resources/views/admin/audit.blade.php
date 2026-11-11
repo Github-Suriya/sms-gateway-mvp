@@ -1,0 +1,3 @@
+@extends('admin.layout')
+@section('title','Audit log')
+@section('content')<p class="eyebrow">ACCOUNTABILITY</p><h1>Audit log</h1><p class="muted">Administrative activity, without message content or credentials.</p><section class="card table-wrap"><table><thead><tr><th>Time (UTC)</th><th>Actor ID</th><th>Action</th><th>Entity</th></tr></thead><tbody>@forelse($logs as $log)<tr><td>{{ $log->created_at }}</td><td>{{ $log->actor ?? 'System / guest' }}</td><td>{{ $log->action }}</td><td class="break-all">{{ $log->entity_type }} {{ $log->entity_id }}</td></tr>@empty<tr><td colspan="4" class="empty">No audit entries yet.</td></tr>@endforelse</tbody></table>{{ $logs->links() }}</section>@endsection
