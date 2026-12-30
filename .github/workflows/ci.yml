@@ -15,8 +15,13 @@ jobs:
         with:
           php-version: '8.3'
           extensions: mbstring, dom, fileinfo, sqlite3, pdo_sqlite, curl, xml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
       - run: cp .env.example .env
       - run: composer install --no-interaction --prefer-dist --no-progress
       - run: php artisan key:generate
       - run: touch database/database.sqlite
+      - run: npm ci && npm run build
       - run: composer test
